@@ -1,0 +1,69 @@
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:#05060a;color:#d7f6ff;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;overflow:hidden;height:100%}
+body{position:fixed;inset:0}
+#wrap{position:relative;width:100vw;height:100vh;height:100dvh;overflow:hidden;background:#070812}
+#game{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;background:#0a0b18}
+#minimap{display:none;position:absolute;top:calc(8px + env(safe-area-inset-top));right:calc(8px + env(safe-area-inset-right));width:132px;height:132px;border:2px solid rgba(94,234,212,.65);background:rgba(3,10,18,.78);box-shadow:0 0 18px rgba(45,212,191,.35);z-index:5}
+#minimap.on{display:block}
+.hidden{display:none!important}
+#hud{position:absolute;inset:0;pointer-events:none;z-index:6}
+#hudTop{position:absolute;top:calc(8px + env(safe-area-inset-top));left:8px;right:156px;display:flex;gap:8px;align-items:flex-start}
+.hudBox{background:rgba(3,12,20,.72);border:1px solid rgba(94,234,212,.55);padding:6px 10px;font-size:13px;letter-spacing:.08em;text-shadow:0 0 8px rgba(94,234,212,.7);min-width:92px}
+.hudBox.center{text-align:center}
+.hudBox.right{text-align:right}
+.hudBox small{display:block;font-size:10px;color:#8be9d9;margin-top:2px;letter-spacing:.03em}
+.hudBox span{color:#fff;font-weight:800}
+.bar{height:8px;background:#33151d;border:1px solid rgba(255,255,255,.25);margin-top:5px;width:110px;max-width:22vw}
+#hpBar{height:100%;width:100%;background:linear-gradient(90deg,#f43f5e,#fb7185,#fda4af);transition:width .15s}
+#hudBottom{position:absolute;left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom));display:flex;align-items:flex-end;gap:10px}
+#msg{flex:1;text-align:center;font-size:15px;font-weight:800;letter-spacing:.12em;color:#fde68a;text-shadow:0 0 12px rgba(245,158,11,.8);min-height:20px}
+.hudBtns{display:flex;gap:6px;pointer-events:auto}
+.hudBtns button,.overlay button{font:inherit;font-weight:800;letter-spacing:.08em;color:#04151c;background:#2dd4bf;border:2px solid #99f6e4;padding:10px 14px;cursor:pointer;box-shadow:0 0 16px rgba(45,212,191,.45);border-radius:4px}
+.hudBtns button{background:rgba(3,12,20,.8);color:#99f6e4;padding:8px 10px;font-size:12px}
+.hudBtns button:active,.overlay button:active{transform:translateY(1px)}
+#crosshair{position:absolute;left:50%;top:50%;width:22px;height:22px;transform:translate(-50%,-50%);pointer-events:none}
+#crosshair:before,#crosshair:after{content:"";position:absolute;background:#a5f3fc;box-shadow:0 0 6px #22d3ee}
+#crosshair:before{left:10px;top:0;width:2px;height:22px}
+#crosshair:after{top:10px;left:0;height:2px;width:22px}
+#crosshair span{position:absolute;left:9px;top:9px;width:4px;height:4px;background:#fff;border-radius:50%}
+#hitmarker{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) rotate(45deg);font-size:26px;font-weight:900;color:#fde047;opacity:0;text-shadow:0 0 10px #eab308}
+#hitmarker.show{opacity:1}
+#damageFlash{position:absolute;inset:0;background:radial-gradient(ellipse at center,transparent 45%,rgba(220,38,38,.55) 100%);opacity:0;pointer-events:none;transition:opacity .1s}
+#damageFlash.show{opacity:1}
+.overlay{position:absolute;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;padding:14px;background:radial-gradient(ellipse at 50% 35%,rgba(37,99,235,.28),rgba(2,6,18,.88) 70%);overflow:auto}
+.panel{max-width:560px;width:100%;text-align:center;background:rgba(4,12,22,.92);border:2px solid rgba(94,234,212,.7);box-shadow:0 0 0 4px rgba(14,116,144,.25),0 0 42px rgba(34,211,238,.35);padding:22px 22px 18px;max-height:94dvh;overflow:auto}
+.small-panel{max-width:420px}
+.panel h1{margin:0 0 6px;font-size:clamp(30px,7vw,52px);letter-spacing:.14em;color:#fff;text-shadow:0 0 6px #22d3ee,3px 3px 0 #7c3aed}
+.panel h2{margin:0 0 8px;font-size:clamp(24px,6vw,38px);letter-spacing:.14em;color:#fff;text-shadow:0 0 10px #22d3ee}
+.panel h2.dead{color:#fecdd3;text-shadow:0 0 12px #e11d48}
+.tag{color:#a5f3fc;line-height:1.5;margin:6px 0 12px}
+.controls{display:grid;grid-template-columns:1fr 1fr;gap:6px 14px;text-align:left;background:rgba(8,47,73,.5);border:1px solid rgba(125,211,252,.35);padding:12px;margin:12px 0;font-size:13px;line-height:1.45}
+.controls b{color:#fde68a}
+.touchline{grid-column:1/-1}
+.small{font-size:13px;line-height:1.55;color:#cbd5e1}
+.plus{color:#fda4af;font-weight:800}
+.ammoTxt{color:#fde047;font-weight:800}
+.overlay button{font-size:16px;padding:13px 22px;margin:6px}
+.overlay button.ghost{background:transparent;color:#99f6e4}
+.tiny{font-size:11px;color:#7d8aa0;margin-top:10px}
+#touchControls{display:none;position:absolute;inset:0;z-index:7;pointer-events:none}
+body.touch #touchControls{display:block}
+@media (pointer:coarse){#touchControls{display:block}}
+@media (max-width:680px){#touchControls{display:block}}
+#joyBase{position:absolute;left:16px;bottom:74px;width:112px;height:112px;border:2px solid rgba(153,246,228,.7);border-radius:50%;background:rgba(3,12,20,.45);pointer-events:auto;touch-action:none}
+#joyStick{position:absolute;left:33px;top:33px;width:46px;height:46px;border-radius:50%;background:rgba(45,212,191,.85);box-shadow:0 0 14px rgba(45,212,191,.7)}
+#touchBtns{position:absolute;right:14px;bottom:70px;display:flex;flex-direction:column;gap:10px;align-items:center;pointer-events:auto}
+#fireBtn{width:92px;height:92px;border-radius:50%;font:inherit;font-weight:900;letter-spacing:.06em;color:#450a0a;background:#f87171;border:3px solid #fecaca;box-shadow:0 0 20px rgba(248,113,113,.6);touch-action:none}
+#fireBtn:active{background:#ef4444}
+#turnLeftBtn,#turnRightBtn{width:52px;height:44px;border-radius:10px;font-size:18px;color:#04151c;background:#67e8f9;border:2px solid #cffafe;touch-action:none}
+#turnLeftBtn:active,#turnRightBtn:active{background:#22d3ee}
+#lookHint{position:absolute;right:12px;bottom:196px;font-size:10px;color:rgba(165,243,252,.75);letter-spacing:.05em}
+@media (max-width:640px){
+  #minimap{width:84px;height:84px}
+  #hudTop{right:100px}
+  .hudBox{min-width:0;padding:5px 7px;font-size:11px}
+  .bar{width:64px}
+  .controls{grid-template-columns:1fr;font-size:12px}
+  #msg{font-size:12px}
+  .panel{padding:16px 14px}
+}
