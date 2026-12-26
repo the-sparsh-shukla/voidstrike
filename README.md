@@ -11,6 +11,7 @@ play it here: https://the-sparsh-shukla.github.io/voidstrike/
 - wall textures (bricks, metal panels, hazard stripes, purple stone) are 64x64 canvases painted pixel by pixel in code on load. distance shading darkens far walls so they fade into the dark.
 - enemies and pickups are billboard sprites — flat pictures that always face you — also painted in code with canvas shapes. a red chaser with horns, a bigger purple brute from wave 2. two walk frames each, swapped as they move.
 - every sound is synthesized with WebAudio (oscillators + noise bursts): shots, hits, pickups, wave jingles. no audio files anywhere.
+- enemies hunt properly now: blocked by a wall, they pathfind around it with A* over the same grid (see the navigation section in `game.js`), cutting corners only where the way is genuinely clear, and re-route as you move. if they can see you, they skip the route and charge.
 
 so the whole game is three files: `index.html`, `style.css`, `game.js`. comments in `game.js` walk through the raycaster if you want to poke at it.
 
@@ -38,6 +39,7 @@ no mouse? no problem — arrows turn and `Space` shoots, so it plays fine with k
 - health (+30, red cross boxes) and ammo (+12, yellow boxes) pickups lying around the arena.
 - HUD with health bar, ammo, score and wave, a minimap (top right) with you, enemies and pickups, and a hitmarker when a shot lands.
 - shooting one enemy twice kills it (chaser = 100 pts, brute = 250). 25 damage a hit.
+- enemies genuinely come around your corners now (watch them on the minimap) instead of shoving a wall forever.
 - enemies hurt you when they get close, the screen edges flash red, and dying shows your final score with a restart button.
 
 ## running it locally

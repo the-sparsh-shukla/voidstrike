@@ -9,6 +9,9 @@
       panels, hazard stripes, stone). Enemies and pickups are sprites
       also painted in code, drawn as billboards that face you.
    4. Sounds are oscillators + noise from WebAudio. No audio files.
+   5. Enemies find their way with A* pathfinding over the same grid:
+      a route to you, recomputed as you move, followed smoothly round
+      corners. If they can see you, they skip the route and charge.
    No engine, no build step, no external assets. Just HTML/CSS/JS. */
 
 // ---------- the arena ----------
@@ -263,7 +266,9 @@ function spawnEnemy(type) {
     maxHp: brute ? 120 + (wave - 1) * 20 : 50 + (wave - 1) * 8,
     speed: brute ? 0.78 + wave * 0.05 : 1.05 + wave * 0.09,
     dmg: brute ? 18 : 9, score: brute ? 250 : 100,
-    nextHitAt: 0, walkPhase: Math.random() * 6
+    nextHitAt: 0, walkPhase: Math.random() * 6,
+    path: null, pathTarget: null, pathAt: -10000, los: false, losAt: 0,
+    stuckX: p.x, stuckY: p.y, stuckSince: 0
   });
 }
 
@@ -296,6 +301,97 @@ function castRay(dirX, dirY) {
   return { dist: Math.abs(dist), side, mapX: hitX, mapY: hitY, wallX: wallX - Math.floor(wallX) };
 }
 function angleWrap(a) { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; }
+
+// ---------- enemy navigation (grid pathfinding) ----------
+// Enemies used to walk in a straight line at you, so a wall between you
+// and them meant they shoved against it forever. Now, when the way is
+// blocked, each enemy follows a route computed with A* over the grid:
+// cells are steps, walls are blocked, and a diagonal step is only
+// allowed when both side cells are open (no cutting wall corners).
+// The route is then smoothed: corners are skipped only where the
+// straight line is genuinely walkable at body radius. When an enemy
+// can actually see you, no route is needed, it charges directly.
+const NAV_RADIUS = 0.32; // matches the radius enemies move with (tryMove)
+function hasLineOfSight(x1, y1, x2, y2, r) {
+  const dist = Math.hypot(x2 - x1, y2 - y1);
+  const steps = Math.max(1, Math.ceil(dist / 0.2));
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    if (!canStand(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t, r)) return false;
+  }
+  return true;
+}
+function nearestOpenCell(cx, cy) {
+  if (cellAt(cx, cy) !== "#") return { cx, cy };
+  for (let ring = 1; ring <= 3; ring++) {
+    for (let dy = -ring; dy <= ring; dy++) for (let dx = -ring; dx <= ring; dx++) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) !== ring) continue;
+      if (cellAt(cx + dx, cy + dy) !== "#") return { cx: cx + dx, cy: cy + dy };
+    }
+  }
+  return { cx, cy };
+}
+// A* over the grid from (sx, sy) to (tx, ty). Returns world points:
+// cell centres along the route, finishing exactly on the target spot.
+function findPath(sx, sy, tx, ty) {
+  const start = nearestOpenCell(Math.floor(sx), Math.floor(sy));
+  const goal = nearestOpenCell(Math.floor(tx), Math.floor(ty));
+  const heur = (x, y) => {
+    const dx = Math.abs(x - goal.cx), dy = Math.abs(y - goal.cy);
+    return Math.max(dx, dy) + (Math.SQRT2 - 1) * Math.min(dx, dy);
+  };
+  const open = [{ x: start.cx, y: start.cy, g: 0, f: heur(start.cx, start.cy), parent: null }];
+  const gScore = new Map([[start.cy * MAP_W + start.cx, 0]]);
+  const closed = new Set();
+  let found = null;
+  while (open.length) {
+    let best = 0;
+    for (let i = 1; i < open.length; i++) if (open[i].f < open[best].f) best = i;
+    const cur = open.splice(best, 1)[0];
+    const ck = cur.y * MAP_W + cur.x;
+    if (closed.has(ck)) continue;
+    closed.add(ck);
+    if (cur.x === goal.cx && cur.y === goal.cy) { found = cur; break; }
+    for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]]) {
+      const nx = cur.x + dx, ny = cur.y + dy;
+      if (cellAt(nx, ny) === "#") continue;
+      const diag = dx !== 0 && dy !== 0;
+      if (diag && (cellAt(cur.x + dx, cur.y) === "#" || cellAt(cur.x, cur.y + dy) === "#")) continue;
+      const nk = ny * MAP_W + nx;
+      if (closed.has(nk)) continue;
+      const ng = cur.g + (diag ? Math.SQRT2 : 1);
+      if (ng < (gScore.get(nk) ?? Infinity)) {
+        gScore.set(nk, ng);
+        open.push({ x: nx, y: ny, g: ng, f: ng + heur(nx, ny), parent: cur });
+      }
+    }
+  }
+  if (!found) return [];
+  const cells = [];
+  for (let n = found; n; n = n.parent) cells.push({ x: n.x, y: n.y });
+  cells.reverse();
+  const pts = cells.slice(1).map(c => ({ x: c.x + 0.5, y: c.y + 0.5 }));
+  pts.push({ x: tx, y: ty });
+  return pts;
+}
+// Trim bends out of a route: from each anchor point, jump to the
+// farthest route point reachable in a straight, walkable line.
+function smoothPath(points, fromX, fromY) {
+  const out = [];
+  let ax = fromX, ay = fromY, i = 0;
+  while (i < points.length) {
+    let j = points.length - 1;
+    while (j > i && !hasLineOfSight(ax, ay, points[j].x, points[j].y, NAV_RADIUS)) j--;
+    out.push({ x: points[j].x, y: points[j].y });
+    ax = points[j].x; ay = points[j].y; i = j + 1;
+  }
+  return out;
+}
+function refreshEnemyPath(e) {
+  e.path = smoothPath(findPath(e.x, e.y, player.x, player.y), e.x, e.y);
+  e.pathTarget = { cx: Math.floor(player.x), cy: Math.floor(player.y) };
+  e.pathAt = nowMs;
+}
 
 // ---------- messages / HUD ----------
 function showMsg(text, dur) {
@@ -409,23 +505,60 @@ function update(dt) {
     setTimeout(() => { if (state === "playing" && wave === doneWave) startWave(doneWave + 1); }, 2200);
   }
 
-  // enemies chase
+  // enemies chase: charge straight at you when the way is clear,
+  // otherwise follow an A* route around the walls to you.
   for (const e of enemies) {
-    const rx = player.x - e.x, ry = player.y - e.y;
-    const dist = Math.hypot(rx, ry) || 0.001;
-    const ux = rx / dist, uy = ry / dist;
-    const wob = Math.sin(nowMs / 300 + e.id * 1.7) * 0.25;
-    const vx = (-uy * wob + ux) * e.speed * dt;
-    const vy = (ux * wob + uy) * e.speed * dt;
-    tryMove(e, vx, vy, 0.32);
+    // sight check, refreshed on a short staggered timer (not every frame)
+    if (nowMs >= (e.losAt || 0)) {
+      e.los = hasLineOfSight(e.x, e.y, player.x, player.y, NAV_RADIUS);
+      e.losAt = nowMs + 90 + (e.id % 4) * 20;
+    }
+    let tx, ty, wobAmp;
+    if (e.los) {
+      tx = player.x; ty = player.y; wobAmp = 0.12;
+    } else {
+      wobAmp = 0.15;
+      const pcx = Math.floor(player.x), pcy = Math.floor(player.y);
+      const playerMoved = !e.pathTarget || e.pathTarget.cx !== pcx || e.pathTarget.cy !== pcy;
+      const sincePath = nowMs - (e.pathAt || 0);
+      if (!e.path || !e.path.length || (playerMoved && sincePath > 160) || sincePath > 480) {
+        refreshEnemyPath(e);
+      }
+      // follow the route, skipping any waypoint already reached or visible
+      while (e.path && e.path.length > 1) {
+        const w0 = e.path[0], w1 = e.path[1];
+        if (Math.hypot(w0.x - e.x, w0.y - e.y) < 0.38) { e.path.shift(); continue; }
+        if (hasLineOfSight(e.x, e.y, w1.x, w1.y, NAV_RADIUS)) { e.path.shift(); continue; }
+        break;
+      }
+      const wp = (e.path && e.path.length) ? e.path[0] : { x: pcx + 0.5, y: pcy + 0.5 };
+      tx = wp.x; ty = wp.y;
+    }
+    const dx = tx - e.x, dy = ty - e.y;
+    const dd = Math.hypot(dx, dy) || 0.001;
+    const ux = dx / dd, uy = dy / dd;
+    const wob = Math.sin(nowMs / 300 + e.id * 1.7) * wobAmp;
+    tryMove(e, (ux - uy * wob) * e.speed * dt, (uy + ux * wob) * e.speed * dt, 0.32);
     e.walkPhase += dt * e.speed * 2.2;
+    // stuck check: barely moved for a while while still far from you?
+    // drop the route so the next frame computes a fresh one
+    if (nowMs - (e.stuckSince || 0) > 750) {
+      const movedFar = Math.hypot(e.x - (e.stuckX ?? e.x), e.y - (e.stuckY ?? e.y));
+      const distNow = Math.hypot(player.x - e.x, player.y - e.y);
+      if (movedFar < 0.12 && distNow > 1.1) { e.path = null; e.pathTarget = null; }
+      e.stuckX = e.x; e.stuckY = e.y; e.stuckSince = nowMs;
+    }
+    // attack (distance measured after the move)
+    const rx = player.x - e.x, ry = player.y - e.y;
+    const dist = Math.hypot(rx, ry);
     if (dist < 0.9 && now > e.nextHitAt) {
       e.nextHitAt = now + 900;
       player.hp -= e.dmg;
       hurtUntil = now + 260;
       sfx.hurt();
       showMsg(e.type === "brute" ? "BRUTE HIT YOU! -" + e.dmg : "OUCH! -" + e.dmg, 1100);
-      tryMove(e, -ux * 0.35, -uy * 0.35, 0.32); // knock the attacker back a touch
+      const kd = dist || 0.001;
+      tryMove(e, -rx / kd * 0.35, -ry / kd * 0.35, 0.32); // knock the attacker back a touch
       if (player.hp <= 0) { player.hp = 0; gameOver(); return; }
     }
   }
@@ -813,5 +946,6 @@ window.VOIDSTRIKE = {
   get muted() { return muted; },
   start: startGame, restart: startGame, fire: tryFire,
   pause: pauseGame, resume: resumeGame, toggleMute,
-  castRay, angleWrap, MAP, reachableCount: REACHABLE.length
+  castRay, angleWrap, MAP, reachableCount: REACHABLE.length,
+  hasLineOfSight, findPath
 };
